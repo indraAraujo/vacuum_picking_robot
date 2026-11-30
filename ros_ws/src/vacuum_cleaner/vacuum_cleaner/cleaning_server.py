@@ -3,7 +3,10 @@
 cleaning_server
 ---------------
 - Lifecycle: configurado e ativado pelo lifecycle_manager.
-- Operação: só age quando o behaviour_server publica o modo CLEANING.
+- Operação: só age quando o behaviour_server publica o modo CLEANING com o
+  sub-estado VACUUMING (/myRobot/behaviour/cleaning_state). Nos outros
+  sub-estados (pegar, entregar a banana, voltar) para e espera, sem perder o
+  ponto da varredura.
 - No modo CLEANING, varre o ambiente em faixas paralelas (boustrophedon),
   com a estratégia do controlador do projeto 4 - roomba (ver coverage.py), e
   publica a velocidade em /myRobot/cmd_vel.
@@ -43,7 +46,7 @@ from std_msgs.msg import Float32MultiArray, String
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import OccupancyGrid, Odometry
 from sensor_msgs.msg import LaserScan, Range
-from .modes import Mode
+from .modes import CleaningState, Mode
 import tf2_ros
 from .coverage import AXLE_X, Coverage, scan_points, virtual_sensors
 from .map_sensors import Area, MapSensors, area_readings
@@ -65,12 +68,15 @@ class Cleaning(LifecycleNode):
         self._subs = []
         self._tick_timer = None
         self._mode = Mode.IDLE
+        self._sub = CleaningState.VACUUMING
         self._scan = None
         self._odom = None
         self._map = None
         self._area = None
         self._outside_warned = False
         self.declare_parameter('sensors', 'proximity')
+        # Mapa usado pela fonte 'map': no robô completo, o salvo da casa.
+        self.declare_parameter('map_topic', '/map')
         self._prox = {}          # nome -> (distância, instante da leitura)
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -92,6 +98,8 @@ class Cleaning(LifecycleNode):
             return TransitionCallbackReturn.FAILURE
         self._subs = [
             self.create_subscription(String, '/myRobot/behaviour/mode', self._on_mode, qos),
+            self.create_subscription(
+                String, '/myRobot/behaviour/cleaning_state', self._on_sub, qos),
             self.create_subscription(Odometry, '/myRobot/odom', self._on_odom, 10),
         ]
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -104,7 +112,7 @@ class Cleaning(LifecycleNode):
                     lambda msg, nome=nome: self._on_range(nome, msg), 10))
         elif self.source == 'map':
             self._subs.append(self.create_subscription(
-                OccupancyGrid, '/map', self._on_map, latched))
+                OccupancyGrid, self.get_parameter('map_topic').value, self._on_map, latched))
         else:
             self._subs.append(self.create_subscription(
                 LaserScan, '/scan', self._on_scan, qos_profile_sensor_data))
@@ -178,6 +186,21 @@ class Cleaning(LifecycleNode):
             self._publish(0.0, 0.0)
             self.get_logger().info(f'limpeza interrompida (modo {mode.value})')
         self._mode = mode
+
+    def _on_sub(self, msg: String):
+        try:
+            sub = CleaningState(msg.data)
+        except ValueError:
+            return
+        if sub == self._sub:
+            return
+        if self._sub == CleaningState.VACUUMING and self._mode == Mode.CLEANING:
+            self._publish(0.0, 0.0)
+            self.get_logger().info(f'varredura pausada ({sub.value})')
+        elif sub == CleaningState.VACUUMING and self._mode == Mode.CLEANING:
+            self._last_t = None
+            self.get_logger().info('varredura retomada')
+        self._sub = sub
 
     def _on_scan(self, msg: LaserScan):
         self._scan = msg
@@ -304,7 +327,7 @@ class Cleaning(LifecycleNode):
         return {k: min(v, fronteira[k]) for k, v in readings.items()}
 
     def _tick(self):
-        if self._mode != Mode.CLEANING:
+        if self._mode != Mode.CLEANING or self._sub != CleaningState.VACUUMING:
             return
         now = self.get_clock().now().nanoseconds * 1e-9
         lido = self._readings(now)

@@ -29,6 +29,10 @@ Renderizar o Kinect custa ~35 ms por quadro e segura a simulação, então a
 ponte só renderiza enquanto alguém estiver assinando as imagens (o nó vision,
 o rqt_image_view). Sem ninguém ouvindo, nada é renderizado.
 
+Com ``base:=false`` a ponte cuida só do braço, da garra e do Kinect: a base
+(rodas, /clock, odometria, TF odom -> base_link e /scan) fica com o
+myrobot_server do vacuum_cleaner, no robô completo.
+
 Cada leitura e cada comando são uma chamada só ao script
 ``/myRobot/rosInterface`` da cena (ver build_scene.py).
 """
@@ -87,6 +91,9 @@ class PickingBridge(Node):
         # Quadros por segundo de simulação do Kinect, quando alguém assina as
         # imagens. Cada quadro custa ~35 ms e segura a simulação.
         self.declare_parameter('kinect_rate', 5.0)
+        # False: não mexe na base (o myrobot_server cuida dela).
+        self.declare_parameter('base', True)
+        self.base = bool(self.get_parameter('base').value)
         port = int(self.get_parameter('sim_port').value)
         self.cmd_timeout = float(self.get_parameter('cmd_timeout').value)
 
@@ -116,11 +123,12 @@ class PickingBridge(Node):
         self.origin = None          # (x0, y0, yaw0) da cena, na primeira leitura
         self.prev = None            # (t, x, y, theta), para a velocidade
 
-        self.clock_pub = self.create_publisher(Clock, '/clock', 10)
-        self.odom_pub = self.create_publisher(Odometry, '/myRobot/odom', 10)
+        if self.base:
+            self.clock_pub = self.create_publisher(Clock, '/clock', 10)
+            self.odom_pub = self.create_publisher(Odometry, '/myRobot/odom', 10)
+            self.scan_pub = self.create_publisher(LaserScan, '/scan', 10)
         self.joint_pub = self.create_publisher(JointState, '/joint_states', 10)
         self.holding_pub = self.create_publisher(Bool, '/myRobot/gripper/holding', 10)
-        self.scan_pub = self.create_publisher(LaserScan, '/scan', 10)
         self.scan = LaserScan()
         self.scan.header.frame_id = 'laser_link'
         self.scan.angle_min, self.scan.angle_max = -math.pi / 2, math.pi / 2
@@ -130,11 +138,13 @@ class PickingBridge(Node):
         self.last_scan = -1.0
         self.tf = tf2_ros.TransformBroadcaster(self)
 
-        self.create_subscription(Twist, '/myRobot/cmd_vel', self.on_cmd_vel, 10)
+        if self.base:
+            self.create_subscription(Twist, '/myRobot/cmd_vel', self.on_cmd_vel, 10)
         self.create_subscription(Float64MultiArray, '/myRobot/arm/command', self.on_arm, 10)
         self.create_subscription(String, '/myRobot/arm/pose', self.on_pose, 10)
         self.create_subscription(Bool, '/myRobot/gripper/command', self.on_gripper, 10)
-        self.create_timer(0.1, self.check_timeout)
+        if self.base:
+            self.create_timer(0.1, self.check_timeout)
 
         self.running = True
         self.reader_sim = RemoteAPIClient(port=port).getObject('sim')
@@ -229,8 +239,18 @@ class PickingBridge(Node):
             self.sim_time = t
 
         stamp = Time(nanoseconds=int(t * 1e9)).to_msg()
-        self.clock_pub.publish(Clock(clock=stamp))
+        if self.base:
+            self.publish_base(stamp, x, y, theta, v, w, t)
 
+        js = JointState()
+        js.header.stamp = stamp
+        js.name = arm.ARM_JOINTS + arm.GRIPPER_JOINTS
+        js.position = [float(v) for v in q]
+        self.joint_pub.publish(js)
+        self.holding_pub.publish(Bool(data=held is not None and held >= 0))
+
+    def publish_base(self, stamp, x, y, theta, v, w, t):
+        self.clock_pub.publish(Clock(clock=stamp))
         odom = Odometry()
         odom.header.stamp = stamp
         odom.header.frame_id = 'odom'
@@ -250,13 +270,6 @@ class PickingBridge(Node):
         tf.transform.translation.y = y
         tf.transform.rotation = odom.pose.pose.orientation
         self.tf.sendTransform(tf)
-
-        js = JointState()
-        js.header.stamp = stamp
-        js.name = arm.ARM_JOINTS + arm.GRIPPER_JOINTS
-        js.position = [float(v) for v in q]
-        self.joint_pub.publish(js)
-        self.holding_pub.publish(Bool(data=held is not None and held >= 0))
         if t - self.last_scan >= SCAN_PERIOD:
             self.last_scan = t
             self.scan.header.stamp = stamp
@@ -380,6 +393,8 @@ def main():
     finally:
         node.running = False
         try:
+            if not node.base:
+                raise RuntimeError('a base não é minha')
             RemoteAPIClient(port=int(node.get_parameter('sim_port').value)) \
                 .getObject('sim').callScriptFunction('setWheels', node.iface, 0.0, 0.0)
         except Exception:

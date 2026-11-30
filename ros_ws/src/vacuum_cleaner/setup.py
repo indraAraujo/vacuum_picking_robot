@@ -35,6 +35,7 @@ setup(
             'cmd_vel_mux = vacuum_cleaner.cmd_vel_mux:main',
             'debris_server = vacuum_cleaner.debris_server:main',
             'autodocking_server = vacuum_cleaner.autodocking_server:main',
+            'coverage_tracker = vacuum_cleaner.coverage_tracker:main',
         ],
     },
 )

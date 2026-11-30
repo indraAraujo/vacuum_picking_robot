@@ -34,6 +34,20 @@ quase nunca roda, porque o world já publica todas as bananas; com o Kinect,
 Estado em ``/picking/state`` (std_msgs/String). ``/picking/start`` e
 ``/picking/stop`` (std_srvs/Trigger) começam e interrompem a tarefa; com
 ``autostart`` (padrão), ela começa sozinha.
+
+Uma banana por vez (robô completo, comandado pelo behaviour_server)
+-------------------------------------------------------------------
+Com ``autostart:=false`` o picker só prepara o braço (pose ``alto``) e espera.
+``/picking/pick_one`` (std_srvs/Trigger) pega **só** a banana conhecida mais
+próxima e a entrega no cesto, sem procurar outras. Durante a tarefa:
+
+- ``/picking/phase`` (std_msgs/String): ``picking`` (indo até ela e pegando)
+  ou ``delivering`` (levando ao cesto);
+- ``/picking/result`` (std_msgs/String), no fim: ``delivered``, ``failed``
+  (não pegou ou não chegou ao cesto) ou ``none`` (nenhuma banana conhecida).
+
+``/picking/candidates`` (std_msgs/Int32) diz quantas bananas conhecidas ainda
+valem a tentativa: é o que o behaviour_server olha para saber se viu uma.
 """
 import math
 import os
@@ -108,6 +122,9 @@ class Picker(Node):
         self.arm_pub = self.create_publisher(Float64MultiArray, '/myRobot/arm/command', 10)
         self.grip_pub = self.create_publisher(Bool, '/myRobot/gripper/command', 10)
         self.state_pub = self.create_publisher(String, '/picking/state', latched)
+        self.phase_pub = self.create_publisher(String, '/picking/phase', latched)
+        self.result_pub = self.create_publisher(String, '/picking/result', 10)
+        self.candidates_pub = self.create_publisher(Int32, '/picking/candidates', 10)
         self.nav = ActionClient(self, NavigateToPose, '/navigate_to_pose')
         # A ação existe antes de o Nav2 ficar ativo, e até lá ele recusa tudo.
         self.nav_state = self.create_client(GetState, '/bt_navigator/get_state')
@@ -115,13 +132,19 @@ class Picker(Node):
         self.tf_listener = tf2_ros.TransformListener(self.tf, self)
         self.create_service(Trigger, '/picking/start', self.on_start)
         self.create_service(Trigger, '/picking/stop', self.on_stop)
+        self.create_service(Trigger, '/picking/pick_one', self.on_pick_one)
+        self.create_timer(0.5, lambda: self.candidates_pub.publish(
+            Int32(data=len(self.candidates()))))
 
         self.task = None
+        self.preparing = False
         self.goal_handle = None
         self.falhas = []                # bananas que não deram certo: (x, y, tentativas)
         self.set_state('parado')
         if p('autostart'):
             self.task = self.mission()
+        else:
+            self.task = self.prepare()
         self.create_timer(0.05, self.tick)      # 20 Hz no tempo da simulação
 
     # ------------------------------------------------------------- entradas
@@ -144,7 +167,24 @@ class Picker(Node):
         resp.success = True
         return resp
 
+    def on_pick_one(self, _req, resp):
+        if self.task is not None and not self.preparing:
+            resp.success = False
+            resp.message = 'já estou trabalhando'
+            return resp
+        self.task = self.pick_one()
+        self.preparing = False
+        resp.success = True
+        resp.message = 'indo pegar a banana mais próxima'
+        return resp
+
     def on_stop(self, _req, resp):
+        self.preparing = False
+        if self.task is not None:
+            self.task = self.abort()
+            resp.success = True
+            resp.message = 'parei'
+            return resp
         self.task = None
         if self.goal_handle is not None:
             self.goal_handle.cancel_goal_async()
@@ -449,6 +489,77 @@ class Picker(Node):
             if achou:
                 return True
         return False
+
+    def ready(self):
+        while not (self.nav.server_is_ready() and self.pose() and self.basket
+                   and self.joints is not None):
+            yield
+
+    def prepare(self):
+        """Sem autostart: deixa o braço erguido (pose de viagem) e espera."""
+        self.preparing = True
+        self.set_state('esperando a pose do robô, o cesto e o braço')
+        while self.pose() is None or self.joints is None:
+            yield
+        yield from self.gripper(False)
+        yield from self.arm_to(arm.POSES['alto'])
+        self.preparing = False
+        self.set_state('pronto: esperando /picking/pick_one')
+
+    def abort(self):
+        """Interrompido: solta o que tiver na garra e ergue o braço."""
+        if self.goal_handle is not None:
+            self.goal_handle.cancel_goal_async()
+            self.goal_handle = None
+        self.drive(0.0, 0.0)
+        self.phase_pub.publish(String(data='idle'))
+        yield from self.gripper(False)
+        yield from self.arm_to(arm.POSES['alto'])
+        self.set_state('parado')
+
+    def finish(self, result, texto):
+        self.drive(0.0, 0.0)
+        self.phase_pub.publish(String(data='idle'))
+        self.result_pub.publish(String(data=result))
+        self.set_state(texto)
+
+    def pick_one(self):
+        """Pega a banana conhecida mais próxima e a leva ao cesto."""
+        self.phase_pub.publish(String(data='picking'))
+        yield from self.ready()
+        yield from self.nav_active()
+        candidatas = self.candidates()
+        if not candidatas:
+            self.finish('none', 'nenhuma banana conhecida')
+            return
+        pose = self.pose()
+        banana = min(candidatas, key=lambda b: math.hypot(b[0] - pose[0], b[1] - pose[1]))
+        self.set_state(f'indo pegar a banana em ({banana[0]:+.2f}, {banana[1]:+.2f})')
+        yield from self.gripper(False)
+        yield from self.arm_to(arm.POSES['alto'])
+        pegou = yield from self.fetch(banana)
+        if not pegou:
+            yield from self.gripper(False)
+            yield from self.arm_to(arm.POSES['alto'])
+            registro = nearest(self.falhas, banana[:2], max_dist=0.15)
+            if registro:
+                self.falhas.remove(registro)
+                self.falhas.append((banana[0], banana[1], registro[2] + 1))
+            else:
+                self.falhas.append((banana[0], banana[1], 1))
+            self.finish('failed', 'não consegui pegar essa banana')
+            return
+        self.phase_pub.publish(String(data='delivering'))
+        self.set_state('banana na garra: levando ao cesto')
+        entregou = yield from self.deliver()
+        if not entregou:
+            self.set_state('não consegui chegar ao cesto; soltando a banana aqui')
+            yield from self.gripper(False)
+            yield from self.arm_to(arm.POSES['alto'])
+            self.finish('failed', 'banana solta fora do cesto')
+            return
+        yield from self.wait(1.0)
+        self.finish('delivered', f'banana no cesto ({self.delivered} no total)')
 
     def mission(self):
         self.set_state('esperando o Nav2, a pose do robô, o cesto e as bananas')

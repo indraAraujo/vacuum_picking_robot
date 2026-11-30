@@ -61,6 +61,9 @@ class World(Node):
         self.declare_parameter('clearance', 0.45)
         self.declare_parameter('scene_origin', [3.55, 0.775])
         self.declare_parameter('publish_truth', True)
+        # Tópico do mapa da casa com o cesto. No robô completo o /map é do
+        # SLAM, e este vai para /house_map (camada extra do costmap do Nav2).
+        self.declare_parameter('map_topic', '/map')
         # Posições fixas [x1, y1, x2, y2, ...] no map, no lugar do sorteio
         # (para repetir uma situação ou montar uma demonstração).
         self.declare_parameter('positions', [0.0])
@@ -84,7 +87,7 @@ class World(Node):
             self.model = f.read()
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.map_pub = self.create_publisher(OccupancyGrid, '/map', latched)
+        self.map_pub = self.create_publisher(OccupancyGrid, p('map_topic'), latched)
         self.basket_pub = self.create_publisher(PoseStamped, '/basket', latched)
         self.delivered_pub = self.create_publisher(Int32, '/bananas/delivered', latched)
         self.truth = bool(p('publish_truth'))

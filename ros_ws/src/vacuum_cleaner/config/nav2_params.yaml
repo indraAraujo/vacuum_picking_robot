@@ -130,11 +130,21 @@ global_costmap:
       robot_radius: 0.13
       resolution: 0.05
       track_unknown_space: true
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      # Com duas camadas estáticas, a segunda soma pelo máximo (sem isso ela
+      # sobrescreveria a do SLAM).
+      use_maximum: true
+      plugins: ["static_layer", "house_layer", "obstacle_layer", "inflation_layer"]
+      # /map: o mapa que o SLAM constrói com os sensores de visão.
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: True
         map_topic: /map
+      # /house_map: o mapa salvo da casa com o cesto (nó world), por cima do
+      # SLAM: paredes e cesto que o SLAM ainda não viu já contam.
+      house_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+        map_topic: /house_map
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: True

@@ -17,6 +17,8 @@ import math
 #: Prefixo dos objetos criados, para achar sobras de uma execução anterior.
 PREFIX = 'vacuumProx_'
 SCRIPT_ALIAS = 'vacuumSensors'
+#: Sinal com o pedido do checkbox DOCKING da cena (1 = ligado, 0 = desligado).
+DOCKING_SIGNAL = 'vacuumDockingRequest'
 SENSOR_RANGE = 0.8
 _AXLE_Y = 0.07
 _SPLAY = math.radians(10.0)
@@ -42,7 +44,19 @@ function snapshot(robot, sensors)
     return sim.getObjectPosition(robot, -1), sim.getObjectOrientation(robot, -1),
         sim.getSimulationTime(), out
 end
-'''
+
+-- Checkbox DOCKING da janela da cena: ela faz
+-- sim.broadcastMsg({id = 'dockingMode', data = {true/false}}). A Remote API
+-- não recebe mensagens, então o pedido fica no sinal DOCKING_SIGNAL, que o
+-- myrobot_server lê e apaga.
+function sysCall_msg(msg)
+    if type(msg) == 'table' and msg.id == 'dockingMode' then
+        local on = msg.data and msg.data[1]
+        print('[vacuumSensors] dockingMode recebido: ' .. tostring(on))
+        sim.setInt32Signal('DOCKING_SIGNAL', on and 1 or 0)
+    end
+end
+'''.replace('DOCKING_SIGNAL', DOCKING_SIGNAL)
 
 
 def remove_leftovers(sim, robot_path='/myRobot'):
