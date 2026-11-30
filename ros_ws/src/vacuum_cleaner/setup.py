@@ -14,7 +14,8 @@ setup(
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
-        (os.path.join('share', package_name, 'maps'), glob('maps/*.yaml') + glob('maps/*.pgm')),
+        (os.path.join('share', package_name, 'maps'), glob('maps/*.yaml') + glob('maps/*.pgm')
+            + glob('maps/*.posegraph') + glob('maps/*.data')),
         (os.path.join('share', package_name, 'models'), glob('models/*.ttm')),
     ],
     install_requires=['setuptools'],
@@ -33,6 +34,7 @@ setup(
             'charged_server = vacuum_cleaner.charged_server:main',
             'cmd_vel_mux = vacuum_cleaner.cmd_vel_mux:main',
             'debris_server = vacuum_cleaner.debris_server:main',
+            'autodocking_server = vacuum_cleaner.autodocking_server:main',
         ],
     },
 )

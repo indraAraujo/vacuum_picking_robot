@@ -49,8 +49,9 @@ from .coverage import AXLE_X, Coverage, scan_points, virtual_sensors
 from .map_sensors import Area, MapSensors, area_readings
 from . import proximity
 
-#: Posição do laser em base_link (a mesma do static_transform_publisher).
-LASER_X = 0.003
+#: Posição do laser em base_link: o scan dos sensores de visão sai do centro
+#: do robô (ver vision_scan.py).
+LASER_X = 0.0
 #: Scan mais velho que isto (tempo de simulação) faz o robô parar [s].
 SCAN_TIMEOUT = 0.5
 #: Folga da parede virtual quando o robô está fora da área [m].

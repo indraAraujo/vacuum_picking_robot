@@ -2,8 +2,11 @@
 
 Entradas:
     teleop_topic (padrão /myRobot/cmd_vel_teleop): comandos do teclado, prioridade alta.
-    nav_topic    (padrão /myRobot/cmd_vel):        comandos do Nav2 e dos servidores
-                                                   de limpeza e docking, prioridade baixa.
+    nav_topic    (padrão /myRobot/cmd_vel):        comandos dos servidores de limpeza e
+                                                   docking, prioridade baixa.
+    nav2_topic   (padrão /cmd_vel):                saída do velocity_smoother do Nav2
+                                                   (navigation_launch.py do Humble),
+                                                   prioridade baixa; vazio desliga.
 Saída:
     output_topic (padrão /myRobot/cmd_vel_mux):    tópico assinado pelo myrobot_server.
 
@@ -21,16 +24,21 @@ class CmdVelMux(Node):
 
         teleop_topic = self.declare_parameter('teleop_topic', '/myRobot/cmd_vel_teleop').value
         nav_topic = self.declare_parameter('nav_topic', '/myRobot/cmd_vel').value
+        nav2_topic = self.declare_parameter('nav2_topic', '/cmd_vel').value
         output_topic = self.declare_parameter('output_topic', '/myRobot/cmd_vel_mux').value
         self.teleop_timeout = float(self.declare_parameter('teleop_timeout', 0.5).value)
 
         self.publisher = self.create_publisher(Twist, output_topic, 10)
         self.create_subscription(Twist, teleop_topic, self.teleop_callback, 10)
         self.create_subscription(Twist, nav_topic, self.nav_callback, 10)
+        if nav2_topic and nav2_topic != nav_topic:
+            self.create_subscription(Twist, nav2_topic, self.nav_callback, 10)
 
         self.last_teleop_time = None
         self.get_logger().info(
-            f'Mux: {teleop_topic} (prioridade) + {nav_topic} -> {output_topic}')
+            f'Mux: {teleop_topic} (prioridade) + {nav_topic}'
+            + (f' + {nav2_topic}' if nav2_topic and nav2_topic != nav_topic else '')
+            + f' -> {output_topic}')
 
     def teleop_active(self):
         if self.last_teleop_time is None:

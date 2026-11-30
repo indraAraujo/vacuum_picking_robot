@@ -63,20 +63,24 @@ def remove_leftovers(sim, robot_path='/myRobot'):
 
 def create(sim, robot, front):
     """Cria as cópias do sensor frontal e o script; devolve (script, handles)."""
-    z = sim.getObjectPosition(front, robot)[2]
-    handles = [front]
-    for nome, px, py, dx, dy, offset in COPIES:
-        h = sim.copyPasteObjects([front], 0)[0]
-        sim.setObjectParent(h, robot, True)
-        sim.setObjectAlias(h, PREFIX + nome)
-        # O sensor detecta ao longo do seu eixo z: z = direção, x = vertical.
-        zx, zy, zz = dx, dy, 0.0
-        xx, xy, xz = 0.0, 0.0, 1.0
-        yx, yy, yz = zy * xz - zz * xy, zz * xx - zx * xz, zx * xy - zy * xx
-        sim.setObjectMatrix(h, [xx, yx, zx, px, xy, yy, zy, py, xz, yz, zz, z], robot)
-        sim.setFloatProperty(h, 'volume_offset', offset)
-        sim.setFloatProperty(h, 'volume_range', SENSOR_RANGE)
-        handles.append(h)
+    handles = [front] if front >= 0 else []   # cena sem o sensor frontal
+    # DESATIVADO: criação dinâmica das cópias do proximitySensor (laterais e
+    # cantos da frente) ao subir o ROS. Só o sensor frontal da cena é lido; os
+    # tópicos das cópias saem com +inf (nada detectado), ver readings().
+    # Para reativar, descomente o bloco abaixo.
+    # z = sim.getObjectPosition(front, robot)[2]
+    # for nome, px, py, dx, dy, offset in COPIES:
+    #     h = sim.copyPasteObjects([front], 0)[0]
+    #     sim.setObjectParent(h, robot, True)
+    #     sim.setObjectAlias(h, PREFIX + nome)
+    #     # O sensor detecta ao longo do seu eixo z: z = direção, x = vertical.
+    #     zx, zy, zz = dx, dy, 0.0
+    #     xx, xy, xz = 0.0, 0.0, 1.0
+    #     yx, yy, yz = zy * xz - zz * xy, zz * xx - zx * xz, zx * xy - zy * xx
+    #     sim.setObjectMatrix(h, [xx, yx, zx, px, xy, yy, zy, py, xz, yz, zz, z], robot)
+    #     sim.setFloatProperty(h, 'volume_offset', offset)
+    #     sim.setFloatProperty(h, 'volume_range', SENSOR_RANGE)
+    #     handles.append(h)
     script = sim.createScript(sim.scripttype_customization, _SNAPSHOT, 0, 'lua')
     sim.setObjectParent(script, robot, True)
     sim.setObjectAlias(script, SCRIPT_ALIAS)
@@ -85,4 +89,5 @@ def create(sim, robot, front):
 
 def readings(raw):
     """Lista do snapshot (-1 = nada detectado) -> {nome: distância ou inf}."""
+    raw = list(raw) + [None] * (len(NAMES) - len(raw))   # cópias desativadas: inf
     return {n: (d if d is not None and d > 0 else math.inf) for n, d in zip(NAMES, raw)}

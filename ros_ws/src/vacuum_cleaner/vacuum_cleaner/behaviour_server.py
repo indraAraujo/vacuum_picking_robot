@@ -29,6 +29,11 @@ class BehaviourManager(LifecycleNode):
         self._near_base = False
         self._stop_requested = False
         self._mode = Mode.CHARGED  # start docked & full
+        self._docked = False
+        self._dock_status = None
+        self._resume_mode = Mode.CLEANING
+        self._dock_threshold = float(
+            self.declare_parameter('dock_battery_threshold', 0.40).value)
         self._mode_pub = None
         self._start_stop_srv = None
         self._tick_timer = None
@@ -83,6 +88,7 @@ class BehaviourManager(LifecycleNode):
         # Inputs
         self.create_subscription(BatteryState, '/myRobot/battery_state', self._on_batt, qos)
         self.create_subscription(Float32, '/myRobot/charging_base/strengthSignal', self._on_strength, qos)
+        self.create_subscription(String, '/myRobot/docking/status', self._on_dock_status, 10)
         # Output: operational mode
         self._mode_pub = self.create_publisher(String, '/myRobot/behaviour/mode', qos)
         # Service: absolute name so it's easy to call
@@ -139,6 +145,14 @@ class BehaviourManager(LifecycleNode):
         # "Near base" when signal strong enough; tweak threshold as needed
         self._near_base = msg.data > 0.8
 
+    def _on_dock_status(self, msg: String):
+        # docked, dock_failed, undocked ou undock_failed (autodocking_server)
+        self._dock_status = msg.data
+        if msg.data == 'docked':
+            self._docked = True
+        elif msg.data in ('undocked', 'undock_failed'):
+            self._docked = False
+
     # -------- Service --------
     def _on_start_stop(self, req: StartStop.Request, resp: StartStop.Response):
         cmd = (req.command or '').strip().lower()
@@ -149,10 +163,20 @@ class BehaviourManager(LifecycleNode):
 
         if cmd == 'start':
             self._stop_requested = False
-            # If we are CHARGED, go to CLEANING; else keep current rules ticking
-            self._set_mode(Mode.CLEANING, 'start command received')
+            if self._mode in (Mode.AUTODOCKING, Mode.CHARGING, Mode.UNDOCKING):
+                # Bateria baixa: a limpeza volta sozinha depois da carga.
+                self._resume_mode = Mode.CLEANING
+                resp.accepted = True
+                resp.message = f'Em {self._mode.value}: a limpeza começa depois da carga.'
+                return resp
+            if self._docked:
+                self._set_mode(Mode.UNDOCKING, 'start command received (saindo da base)')
+            else:
+                self._set_mode(Mode.CLEANING, 'start command received')
         else:
             self._stop_requested = True
+            if self._mode in (Mode.AUTODOCKING, Mode.CHARGING, Mode.UNDOCKING):
+                self._resume_mode = Mode.CHARGED   # volta à pose, mas parado
             if self._mode == Mode.CLEANING:
                 self._set_mode(Mode.CHARGED, 'stop command received')
 
@@ -162,12 +186,31 @@ class BehaviourManager(LifecycleNode):
 
     # -------- Behaviour Rules --------
     def _tick(self):
-        # Sem autodocking: a bateria não interrompe a limpeza, que só termina
-        # com "stop". O CHARGING só é usado se alguém puser o robô nele.
-        if self._mode == Mode.CHARGING and self._battery >= 0.999:
-            next_mode = Mode.CHARGED if self._stop_requested else Mode.CLEANING
-            reason = 'fully charged + stop requested' if self._stop_requested else 'fully charged'
-            self._set_mode(next_mode, reason)
+        # Ciclo da bateria:
+        #   CLEANING/CHARGED/IDLE --(bateria < limiar)--> AUTODOCKING
+        #   AUTODOCKING --(docked)--> CHARGING
+        #   CHARGING --(cheia)--> UNDOCKING --(undocked, de volta à pose)-->
+        #                         modo de antes do autodocking (CLEANING ou parado)
+        # Parado (CHARGED/IDLE) só vai à base se não estiver nela: o robô
+        # começa em CHARGED, mas fora da base.
+        status, self._dock_status = self._dock_status, None
+        fora_da_base = self._mode == Mode.CLEANING or (
+            self._mode in (Mode.CHARGED, Mode.IDLE) and not self._docked)
+        if fora_da_base and self._battery < self._dock_threshold:
+            self._resume_mode = self._mode
+            self._set_mode(
+                Mode.AUTODOCKING, f'battery {self._battery * 100.0:.1f}% < '
+                f'{self._dock_threshold * 100.0:.1f}%')
+        elif self._mode == Mode.AUTODOCKING and status == 'docked':
+            self._set_mode(Mode.CHARGING, 'docked at the charging base')
+        elif self._mode == Mode.CHARGING and self._battery >= 0.999:
+            # Cheia: sai da base e volta à pose de antes, limpando ou parado.
+            self._set_mode(Mode.UNDOCKING, 'fully charged')
+        elif self._mode == Mode.UNDOCKING and status in ('undocked', 'undock_failed'):
+            # "start" com o robô parado na base também passa por aqui: limpa.
+            volta = self._resume_mode
+            self._resume_mode = Mode.CLEANING
+            self._set_mode(volta, f'{status}, de volta ao modo de antes do autodocking')
 
         # Publish the operational mode (idempotent)
         if self._mode_pub is not None:
