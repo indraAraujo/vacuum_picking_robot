@@ -16,7 +16,7 @@ from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
 from std_srvs.srv import SetBool
 from rclpy.time import Time
-from .modes import Mode
+from .modes import MODE_CODES, Mode
 from . import proximity
 from . import vision_scan
 from coppeliasim_zmqremoteapi_client import *
@@ -69,6 +69,7 @@ class MyRobot(LifecycleNode):
         self._shutdown_grace = 2.0
 
         self.robotHandle = self.sim.getObject('/myRobot')
+        self.sim.setInt32Signal(f'{self.robotHandle}Mode', MODE_CODES[Mode.IDLE])
 
         # Sensores de proximidade DESATIVADOS: o proximitySensor saiu da cena.
         # Só o script snapshot é criado (lê pose e tempo de uma vez para a
@@ -218,6 +219,7 @@ class MyRobot(LifecycleNode):
         self.pub_angle = self.create_publisher(Float32, '/myRobot/charging_base/relativeAngle', qos)
         self.pub_batt = self.create_publisher(BatteryState, '/myRobot/battery_state', qos)
         self.pub_bumper = self.create_publisher(Bool, '/myRobot/bumper', qos)
+        self.pub_dock_request = self.create_publisher(Bool, '/myRobot/docking/request', 10)
         self.sub_cmd = self.create_subscription(Twist, '/myRobot/cmd_vel', self._on_cmd, qos)
         # Operational mode subscription (2nd state)
         self.sub_mode = self.create_subscription(String, '/myRobot/behaviour/mode', self._on_mode, qos)
@@ -295,6 +297,12 @@ class MyRobot(LifecycleNode):
             self._mode = Mode(msg.data)
         except Exception:
             self._mode = Mode.IDLE
+        if self._mode != anterior:
+            # Estado do ROS na cena: IDLE 0, CLEANING 1, AUTODOCKING 2,
+            # CHARGING 3, UNDOCKING 4, CHARGED 5 (ver modes.MODE_CODES).
+            self.sim.setInt32Signal(f'{self.robotHandle}Mode', MODE_CODES[self._mode])
+            self.get_logger().info(
+                f'sinal {self.robotHandle}Mode = {MODE_CODES[self._mode]} ({self._mode.value})')
         if self._mode == Mode.UNDOCKING and anterior != Mode.UNDOCKING:
             self.sim.setInt32Signal(f'{self.robotHandle}Charging', 0)   # saiu da base
 
@@ -584,7 +592,19 @@ class MyRobot(LifecycleNode):
                 self.sim.setInt32Signal(f'{self.robotHandle}Charging', 1)
         self.pub_bumper.publish(Bool(data=pressed))
 
+    def _on_dock_request(self):
+        """Checkbox DOCKING da cena -> /myRobot/docking/request (ver proximity.py)."""
+        pedido = self.sim.getInt32Signal(proximity.DOCKING_SIGNAL)
+        if pedido is None:
+            return
+        self.sim.clearInt32Signal(proximity.DOCKING_SIGNAL)
+        self.get_logger().info(
+            f'[ZMQ] mensagem dockingMode recebida da cena: {bool(pedido)} '
+            f'(checkbox DOCKING {"marcado" if pedido else "desmarcado"})')
+        self.pub_dock_request.publish(Bool(data=bool(pedido)))
+
     def _on_timer(self):
+        self._on_dock_request()
         self._on_publish_docking()
         self._on_publish_bumper()
         self._on_publish_battery()
