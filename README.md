@@ -32,6 +32,8 @@ O robô com garra tem o próprio README: [ros_ws/src/picking_robot/README.md](ro
   sudo apt install ros-jazzy-navigation2 ros-jazzy-nav2-bringup ros-jazzy-slam-toolbox
   ```
 
+  O projeto também roda no Humble. O `config/nav2_params.yaml` do `vacuum_cleaner` é o comum, no formato do Humble, e o `config/nav2_params_jazzy.yaml` traz só o que muda no Jazzy. O launch escolhe pelo `ROS_DISTRO`.
+
 - CoppeliaSim
 - Cliente Python da Remote API, instalado no Python do sistema:
 
@@ -196,6 +198,8 @@ O microfone já fica ouvindo. Fale, por exemplo, **"vá para a cozinha"**: o rob
 | "parar" | Cancela tudo e para onde está |
 | "como está" | Diz onde está, para onde vai e quanto falta |
 
+No launch principal, comece a frase pela palavra de ativação: **"aspirador, vá para a cozinha"**. Para usar outra, suba com `wake_word:=<palavra>`.
+
 Os cômodos são: **sala de jantar, cozinha, sala, lavabo, corredor, banheiro e quarto** (veja "Cobertura do mapa atual").
 
 O robô transcreve tudo o que ouve, mas só age quando a frase é um comando. As outras falas aparecem no log como `ouvido, mas não é tarefa minha`.
@@ -204,7 +208,7 @@ Opções úteis:
 
 ```bash
 ros2 launch human_interaction voice.launch.py console:=1        # Digitar as frases, sem microfone
-ros2 launch human_interaction voice.launch.py wake_word:=robo   # Só obedece depois de "robô"
+ros2 launch human_interaction voice.launch.py wake_word:=aspirador   # Só obedece depois de "aspirador"
 ros2 launch human_interaction voice.launch.py device:=8         # Outra entrada de áudio
 ros2 launch human_interaction voice.launch.py lidar:=true       # Manter o laser ligado
 ros2 run human_interaction voice_listener --ros-args -p list_devices:=true   # Listar entradas

@@ -24,7 +24,7 @@ fato ouviu, ``voice/transcript``.
 
 Com o vocabulário aberto, a conversa da sala passa a ser transcrita, e uma
 frase qualquer pode casar com um comando por acidente ("pode parar de falar
-nisso" tem "parar"). ``wake_word:=robo`` exige o nome do robô antes e é a
+nisso" tem "parar"). ``wake_word:=aspirador`` exige essa palavra antes e é a
 defesa que não custa comando nenhum. ``min_score:=2`` também filtra, exigindo
 frase mais completa, mas aí ``pausar`` e ``continuar`` ficam impossíveis de
 dizer: nenhuma forma delas tem duas palavras. Os dois vêm desligados.
@@ -34,7 +34,7 @@ O formato do comando
 Um JSON dentro de std_msgs/String:
 
     {"intent": "limpar_local", "args": {"local": "cozinha"},
-     "texto": "robo limpa a cozinha", "score": 2, "stamp": 1730212345.67}
+     "texto": "aspirador limpa a cozinha", "score": 2, "stamp": 1730212345.67}
 
 É JSON em String, e não uma mensagem própria, porque o pacote é ament_python:
 uma mensagem .msg exigiria passar o pacote para ament_cmake. Para ver o
@@ -45,8 +45,8 @@ comando chegando, basta:
 A palavra de ativação
 ---------------------
 Com ``wake_word`` vazio (o padrão) qualquer frase reconhecida vale como
-comando. Pondo ``wake_word:=robo``, o nó passa a ignorar tudo que não venha
-depois da palavra: ou na mesma frase ("robô, limpa a sala"), ou numa frase
+comando. Pondo ``wake_word:=aspirador``, o nó passa a ignorar tudo que não venha
+depois da palavra: ou na mesma frase ("aspirador, limpa a sala"), ou numa frase
 anterior, dentro de ``wake_timeout`` segundos. Serve para o robô não obedecer
 à conversa da sala — com o custo de exigir a palavra, que o reconhecedor
 também pode errar.

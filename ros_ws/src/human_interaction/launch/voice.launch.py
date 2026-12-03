@@ -4,7 +4,7 @@ Suba junto com o launch principal (vacuum_cleaner.launch.py), que traz o Nav2:
 
     ros2 launch human_interaction voice.launch.py
     ros2 launch human_interaction voice.launch.py console:=1          # digitar, sem microfone
-    ros2 launch human_interaction voice.launch.py wake_word:=robo     # só obedece depois da palavra
+    ros2 launch human_interaction voice.launch.py wake_word:=aspirador  # só obedece depois da palavra
     ros2 launch human_interaction voice.launch.py device:=8           # outra entrada de áudio
     ros2 launch human_interaction voice.launch.py lidar:=true         # manter o laser ligado
 

@@ -21,7 +21,7 @@ Estados (Mode)
   ``dock_battery_threshold``, checkbox DOCKING da cena ou "volta para a base".
   O autodocking_server grava a pose, encaixa, e depois da carga volta à pose;
   então o robô retoma o que fazia.
-- LISTENING: ouviu a palavra de ativação ("robô") no microfone. Para e
+- LISTENING: ouviu a palavra de ativação ("aspirador") no microfone. Para e
   espera o comando por até ``listen_timeout`` s. Sem comando, retoma o que
   fazia.
 - NAVIGATING: indo a um ponto comandado por voz ("vai para a cozinha",
@@ -117,7 +117,7 @@ class BehaviourManager(LifecycleNode):
         self._dock_threshold = float(p('dock_battery_threshold', 0.90))
         self._coverage_goal = float(p('coverage_goal', 0.90))
         self._listen_timeout = float(p('listen_timeout', 10.0))
-        self._wake_word = normalize(p('wake_word', 'robo'))
+        self._wake_word = normalize(p('wake_word', 'aspirador'))
         self._autostart = bool(p('autostart_cleaning', True))
 
         self._battery = 1.0

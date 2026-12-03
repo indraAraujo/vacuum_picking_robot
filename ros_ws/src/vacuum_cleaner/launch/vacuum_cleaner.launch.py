@@ -9,10 +9,13 @@ from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+from vacuum_cleaner.distro_params import params_file
+
 
 def generate_launch_description():
     pkg_dir = get_package_share_directory('vacuum_cleaner')
-    cfg = os.path.join(pkg_dir, 'config', 'nav2_params.yaml')
+    # nav2_params.yaml (Humble), com as diferenças do Jazzy por cima se for ele.
+    cfg = params_file(os.path.join(pkg_dir, 'config', 'nav2_params.yaml'))
     nav2_launch = os.path.join(
         get_package_share_directory('nav2_bringup'), 'launch', 'navigation_launch.py')
     slam_launch = os.path.join(
@@ -35,7 +38,7 @@ def generate_launch_description():
             'voice', default_value='mic',
             description='Comandos de voz: mic (microfone, Vosk), console (teclado) ou none'),
         DeclareLaunchArgument(
-            'wake_word', default_value='robo',
+            'wake_word', default_value='aspirador',
             description='Palavra de ativação dos comandos de voz'),
 
         # ---------------------------------------------------------- a base
